@@ -1,0 +1,106 @@
+--- volto-19.6.1/packages/volto/src/helpers/Sitemap/Sitemap.js
++++ volto-eea-website-theme/src/customizations/volto/helpers/Sitemap/Sitemap.js
+@@ -1,12 +1,27 @@
+ /**
+  * Sitemap helper.
++ *
++ * Customized from @plone/volto (helpers/Sitemap/Sitemap.js, same in Volto 18
++ * and 19) so that the sitemap URLs use the host of the sitemap request itself.
++ *
++ * Without RAZZLE_API_PATH, server.jsx writes the host of every request into
++ * the shared `config.settings.apiPath` and `publicURL`, health checks on /ok
++ * included. Kubernetes probes send the pod IP as Host. Upstream reads these
++ * settings in the `@search` callback, after the query, so a probe that comes
++ * in meanwhile ends up in every URL of the batch, e.g.
++ * `http://10.42.96.12:3000https://climate-adapt.eea.europa.eu/...`
++ * (see plone/volto#8593).
++ *
++ * Both values are now taken from the request before the query is sent, the
++ * same way server.jsx detects them, and used instead of the shared settings.
++ *
+  * @module helpers/Sitemap
+  */
+ 
+ import superagent from 'superagent';
+ import map from 'lodash/map';
+ import zlib from 'zlib';
+-import { getApiSuffix, toPublicURL } from '@plone/volto/helpers/Url/Url';
++import { getApiSuffix } from '@plone/volto/helpers/Url/Url';
+ import { addHeadersFactory } from '@plone/volto/helpers/Proxy/Proxy';
+ 
+ import config from '@plone/volto/registry';
+@@ -14,6 +29,40 @@
+ export const SITEMAP_BATCH_SIZE = 5000;
+ 
+ /**
++ * The apiPath and publicURL that server.jsx sets for this request.
++ * @function getRequestURLs
++ * @param {Object} req Request object
++ * @return {Object} apiPath and publicURL
++ */
++const getRequestURLs = (req) => {
++  const { settings } = config;
++  if (process.env.RAZZLE_API_PATH || !req.headers?.host) {
++    return { apiPath: settings.apiPath, publicURL: settings.publicURL };
++  }
++  const detectedHost = `${
++    req.headers['x-forwarded-proto'] || req.protocol
++  }://${req.headers.host}${settings.subpathPrefix || ''}`;
++  return { apiPath: detectedHost, publicURL: detectedHost };
++};
++
++/**
++ * Same as toPublicURL in @plone/volto/helpers/Url/Url, with the apiPath and
++ * publicURL of the request instead of the shared settings.
++ * @function toPublicURL
++ * @param {string} url URL of the object
++ * @param {Object} urls apiPath and publicURL from getRequestURLs
++ * @return {string} Public URL
++ */
++const toPublicURL = (url, { apiPath, publicURL }) =>
++  publicURL.concat(
++    url &&
++      url
++        .replace(config.settings.internalApiPath, '')
++        .replace(apiPath, '')
++        .replace(publicURL, ''),
++  );
++
++/**
+  * Generate sitemap
+  * @function generateSitemap
+  * @param {Object} _req Request object
+@@ -24,6 +73,7 @@
+     const { settings } = config;
+     const apiSuffix = getApiSuffix();
+     const apiPath = settings.internalApiPath ?? settings.apiPath;
++    const urls = getRequestURLs(_req);
+     const request = superagent.get(
+       `${apiPath}${apiSuffix}/@search?metadata_fields=modified&b_start=${start}&b_size=${
+         size !== undefined ? size : 100000000
+@@ -42,7 +92,7 @@
+         const items = map(
+           body.items,
+           (item) =>
+-            `  <url>\n    <loc>${toPublicURL(item['@id'])}</loc>\n
++            `  <url>\n    <loc>${toPublicURL(item['@id'], urls)}</loc>\n
+             <lastmod>${item.modified}</lastmod>\n  </url>`,
+         );
+         const result = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9 http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">\n${items.join(
+@@ -66,6 +116,7 @@
+     const { settings } = config;
+     const apiSuffix = getApiSuffix();
+     const apiPath = settings.internalApiPath ?? settings.apiPath;
++    const urls = getRequestURLs(_req);
+     const request = superagent.get(
+       `${apiPath}${apiSuffix}/@search?metadata_fields=modified&b_size=0&use_site_search_settings=1`,
+     );
+@@ -82,7 +133,7 @@
+           { length: Math.ceil(body.items_total / SITEMAP_BATCH_SIZE) },
+           (_, i) =>
+             `  <sitemap>
+-    <loc>${toPublicURL('/sitemap' + (i + 1) + '.xml.gz')}</loc>
++    <loc>${toPublicURL('/sitemap' + (i + 1) + '.xml.gz', urls)}</loc>
+   </sitemap>`,
+         );
+         const result = `<?xml version="1.0" encoding="UTF-8"?>
