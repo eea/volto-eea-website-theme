@@ -10,6 +10,11 @@ import { defineMessages, useIntl } from 'react-intl';
 import config from '@plone/volto/registry';
 
 import { numbersToMenuItemColumns } from '@eeacms/volto-eea-design-system/ui/Header/utils';
+import {
+  getSavedNavigationSettings,
+  normalizeNavigationRouteId,
+  upsertNavigationSettings,
+} from '@eeacms/volto-eea-website-theme/helpers/navigationSettings';
 
 import upSVG from '@plone/volto/icons/up-key.svg';
 import downSVG from '@plone/volto/icons/down-key.svg';
@@ -290,12 +295,17 @@ const NavigationBehaviorWidget = (props) => {
       let routes = [];
 
       items.forEach((item) => {
-        const itemPath = item.url || item.id;
+        const itemPath = normalizeNavigationRouteId(
+          item.url || item['@id'] || item.id,
+        );
         const currentPath = itemPath;
-        const routeId = item['@id'] || item.url || item.id || uuid();
+        const routeId = itemPath || uuid();
         const configSettings =
           getConfigSettingsForRoute(currentPath) || defaultRouteSettings;
-        const savedSettings = routeSettings[routeId] || {};
+        const savedSettings = getSavedNavigationSettings(
+          routeSettings,
+          routeId,
+        );
 
         // Merge settings intelligently - use config values for empty/missing fields
         let finalSettings = { ...defaultRouteSettings };
@@ -396,6 +406,7 @@ const NavigationBehaviorWidget = (props) => {
           const {
             '@id': routeId,
             title: _,
+            path: __,
             url: ___,
             level: ____,
             hasChildren: _____,
@@ -491,8 +502,10 @@ const NavigationBehaviorWidget = (props) => {
                       ...settings
                     } = fieldValue;
 
-                    // Preserve existing settings and merge with new ones
-                    const existingSettings = routeSettings[routeId] || {};
+                    const existingSettings = getSavedNavigationSettings(
+                      routeSettings,
+                      routeId,
+                    );
 
                     // Convert existing menuItemColumns from semantic UI back to numbers for merging
                     const cleanedExistingSettings = { ...existingSettings };
@@ -578,10 +591,11 @@ const NavigationBehaviorWidget = (props) => {
                       }
                     });
 
-                    const newSettings = {
-                      ...routeSettings,
-                      [routeId]: mergedSettings,
-                    };
+                    const newSettings = upsertNavigationSettings(
+                      routeSettings,
+                      routeId,
+                      mergedSettings,
+                    );
                     onChange(id, JSON.stringify(newSettings));
                   }}
                 />
