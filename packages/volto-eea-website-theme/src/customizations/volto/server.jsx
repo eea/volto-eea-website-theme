@@ -156,6 +156,21 @@ function buildCSPHeader(options, nonce) {
     .join('; ');
 }
 
+// Without RAZZLE_API_PATH, apiPath and publicURL follow the host of each
+// request. They live in `config.settings`, which all requests share, so a
+// request that comes in while another one waits for its data overwrites
+// them. Call this again right before the synchronous rendering
+// (plone/volto#8594).
+function applyDetectedHost(res) {
+  if (res.locals.detectedHost) {
+    // Volto 18 does not define `settings.subpathPrefix`; without the fallback
+    // the client gets an `...undefined` apiPath and every API request fails.
+    const subpathPrefix = config.settings.subpathPrefix || '';
+    config.settings.apiPath = res.locals.detectedHost + subpathPrefix;
+    config.settings.publicURL = res.locals.detectedHost + subpathPrefix;
+  }
+}
+
 function setupServer(req, res, next) {
   if (isCSP) {
     res.locals.nonce = crypto.randomBytes(16).toString('base64');
@@ -186,6 +201,7 @@ function setupServer(req, res, next) {
   const store = configureStore(initialState, history, api);
 
   function errorHandler(error) {
+    applyDetectedHost(res);
     const ErrorComponent =
       config.getComponent('ErrorBoundary')?.component || null;
     const errorPage = (
@@ -220,11 +236,7 @@ function setupServer(req, res, next) {
     res.locals.detectedHost = `${
       req.headers['x-forwarded-proto'] || req.protocol
     }://${req.headers.host}`;
-    // Volto 18 does not define `settings.subpathPrefix`; without the fallback
-    // the client gets an `...undefined` apiPath and every API request fails.
-    const subpathPrefix = config.settings.subpathPrefix || '';
-    config.settings.apiPath = res.locals.detectedHost + subpathPrefix;
-    config.settings.publicURL = res.locals.detectedHost + subpathPrefix;
+    applyDetectedHost(res);
   }
 
   res.locals = {
@@ -304,6 +316,8 @@ server.get('/*', (req, res) => {
 
   loadOnServer({ store, location, routes, api })
     .then(() => {
+      // From here on everything runs synchronously until the response is sent.
+      applyDetectedHost(res);
       const state = store.getState();
       const initialLang =
         req.universalCookies.get('I18N_LANGUAGE') ||
