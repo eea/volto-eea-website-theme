@@ -7,7 +7,7 @@ import { createMemoryHistory } from 'history';
 import { Provider } from 'react-intl-redux';
 import config from '@plone/volto/registry';
 import { waitFor } from '@testing-library/react';
-import Header from './Header';
+import Header, { buildEnhancedLayouts } from './Header';
 
 const mockStore = configureStore();
 let history = createMemoryHistory();
@@ -615,6 +615,57 @@ describe('Header', () => {
       expect(
         container.querySelector('.subsite-logo img').getAttribute('src'),
       ).toBe('/logo-mini.png');
+    });
+  });
+
+  describe('buildEnhancedLayouts', () => {
+    it('normalizes full-URL backend navigation settings keys to relative paths', () => {
+      config.settings = {
+        ...config.settings,
+        menuItemsLayouts: {
+          '/en/topics': {
+            hideChildrenFromNavigation: false,
+          },
+        },
+      };
+
+      const layouts = buildEnhancedLayouts([{ url: '/en/network' }], {
+        'https://example.org/en/network/': {
+          hideChildrenFromNavigation: false,
+          menuItemColumns: ['eight wide column', 'four wide column'],
+          menuItemChildrenListColumns: ['5', 2],
+        },
+      });
+
+      expect(layouts['/en/network']).toEqual({
+        hideChildrenFromNavigation: false,
+        menuItemColumns: ['eight wide column', 'four wide column'],
+        menuItemChildrenListColumns: [5, 2],
+      });
+      expect(layouts['https://example.org/en/network/']).toBeUndefined();
+    });
+
+    it('lets relative keys override legacy full-URL keys and normalizes empty menuItemColumns to null', () => {
+      config.settings = {
+        ...config.settings,
+        menuItemsLayouts: {},
+      };
+
+      const layouts = buildEnhancedLayouts([{ url: '/en/network' }], {
+        '/en/network': {
+          hideChildrenFromNavigation: false,
+          menuItemColumns: [],
+        },
+        'https://example.org/en/network': {
+          hideChildrenFromNavigation: true,
+          menuItemColumns: ['eight wide column', 'four wide column'],
+        },
+      });
+
+      expect(layouts['/en/network']).toEqual({
+        hideChildrenFromNavigation: false,
+        menuItemColumns: null,
+      });
     });
   });
 });

@@ -23,6 +23,7 @@ import { getNavigationSettings } from '@eeacms/volto-eea-website-theme/actions';
 import EEALogo from '@eeacms/volto-eea-website-theme/components/theme/Logo';
 import SubsiteMainLogo from '@eeacms/volto-eea-website-theme/components/theme/SubsiteMainLogo';
 import { getIsMultilingual } from '@eeacms/volto-eea-website-theme/helpers/multilingual';
+import { normalizeNavigationRouteId } from '@eeacms/volto-eea-website-theme/helpers/navigationSettings';
 import {
   shouldHideSubsiteTopHeader,
   shouldUseSubsiteMainLogo,
@@ -38,43 +39,59 @@ function removeTrailingSlash(path) {
 /**
  * Merge backend navigation settings into the config-level menu layouts.
  */
-function buildEnhancedLayouts(items, navigationSettings) {
+export function buildEnhancedLayouts(items, navigationSettings) {
   const configLayouts = config.settings?.menuItemsLayouts || {};
   const enhancedLayouts = { ...configLayouts };
 
-  if (!items) return enhancedLayouts;
+  if (!items || !navigationSettings) return enhancedLayouts;
 
-  items.forEach(() => {
-    Object.keys(navigationSettings).forEach((routeId) => {
-      const route = navigationSettings[routeId];
-      const backendSettings = {};
+  const entries = Object.entries(navigationSettings);
+  const orderedEntries = [
+    ...entries.filter(
+      ([routeId]) => normalizeNavigationRouteId(routeId) !== routeId,
+    ),
+    ...entries.filter(
+      ([routeId]) => normalizeNavigationRouteId(routeId) === routeId,
+    ),
+  ];
 
-      if (route.hideChildrenFromNavigation !== undefined) {
-        backendSettings.hideChildrenFromNavigation =
-          route.hideChildrenFromNavigation;
-      }
+  orderedEntries.forEach(([routeId, route]) => {
+    if (!route || typeof route !== 'object') return;
 
-      if (route.menuItemChildrenListColumns !== undefined) {
-        backendSettings.menuItemChildrenListColumns = Array.isArray(
-          route.menuItemChildrenListColumns,
-        )
-          ? route.menuItemChildrenListColumns
-              .map((val) => (typeof val === 'string' ? parseInt(val, 10) : val))
-              .filter((val) => !isNaN(val))
-          : route.menuItemChildrenListColumns;
-      }
+    const normalizedRouteId = normalizeNavigationRouteId(routeId);
+    if (!normalizedRouteId) return;
 
-      if (route.menuItemColumns !== undefined) {
-        backendSettings.menuItemColumns = route.menuItemColumns;
-      }
+    const backendSettings = {};
 
-      if (Object.keys(backendSettings).length > 0) {
-        enhancedLayouts[routeId] = {
-          ...enhancedLayouts[routeId],
-          ...backendSettings,
-        };
-      }
-    });
+    if (route.hideChildrenFromNavigation !== undefined) {
+      backendSettings.hideChildrenFromNavigation =
+        route.hideChildrenFromNavigation;
+    }
+
+    if (route.menuItemChildrenListColumns !== undefined) {
+      backendSettings.menuItemChildrenListColumns = Array.isArray(
+        route.menuItemChildrenListColumns,
+      )
+        ? route.menuItemChildrenListColumns
+            .map((val) => (typeof val === 'string' ? parseInt(val, 10) : val))
+            .filter((val) => !isNaN(val))
+        : route.menuItemChildrenListColumns;
+    }
+
+    if (route.menuItemColumns !== undefined) {
+      backendSettings.menuItemColumns =
+        Array.isArray(route.menuItemColumns) &&
+        route.menuItemColumns.length === 0
+          ? null
+          : route.menuItemColumns;
+    }
+
+    if (Object.keys(backendSettings).length > 0) {
+      enhancedLayouts[normalizedRouteId] = {
+        ...enhancedLayouts[normalizedRouteId],
+        ...backendSettings,
+      };
+    }
   });
 
   return enhancedLayouts;

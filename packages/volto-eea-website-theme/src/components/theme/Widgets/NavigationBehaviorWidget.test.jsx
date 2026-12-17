@@ -624,6 +624,82 @@ describe('NavigationBehaviorWidget', () => {
     expect(screen.getByText('(/test-route-1)')).toBeInTheDocument();
     expect(screen.getByText('(/test-route-2)')).toBeInTheDocument();
   });
+
+  it('auto-populates settings under normalized relative paths', async () => {
+    render(
+      <Provider store={store}>
+        <NavigationBehaviorWidget
+          id="test"
+          value="{}"
+          onChange={mockOnChange}
+        />
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(mockOnChange).toHaveBeenCalled();
+    });
+
+    const savedValue = JSON.parse(mockOnChange.mock.calls[0][1]);
+    expect(savedValue['/test-route-1']).toBeDefined();
+    expect(savedValue['/test-route-2']).toBeDefined();
+    expect(savedValue['http://localhost:3000/test-route-1']).toBeUndefined();
+    expect(savedValue['/test-route-1'].path).toBeUndefined();
+  });
+
+  it('migrates legacy full-URL keys to relative paths on save without losing settings', async () => {
+    const existingSettings = {
+      'http://localhost:3000/test-route-1': {
+        hideChildrenFromNavigation: false,
+        menuItemColumns: ['eight wide column', 'four wide column'],
+        menuItemChildrenListColumns: [5, 2],
+      },
+      'http://localhost:3000/unrelated': {
+        hideChildrenFromNavigation: true,
+      },
+    };
+
+    render(
+      <Provider store={store}>
+        <NavigationBehaviorWidget
+          id="test"
+          value={JSON.stringify(existingSettings)}
+          onChange={mockOnChange}
+        />
+      </Provider>,
+    );
+
+    const accordionTitles = screen.getAllByTestId('accordion-title');
+    fireEvent.click(accordionTitles[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Hide Children From Navigation'),
+      ).toBeInTheDocument();
+    });
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes[0]).not.toBeChecked();
+    fireEvent.click(checkboxes[0]);
+
+    await waitFor(() => {
+      expect(mockOnChange).toHaveBeenCalled();
+    });
+
+    const lastCall =
+      mockOnChange.mock.calls[mockOnChange.mock.calls.length - 1];
+    const savedValue = JSON.parse(lastCall[1]);
+
+    expect(savedValue['/test-route-1']).toMatchObject({
+      hideChildrenFromNavigation: true,
+      menuItemColumns: ['eight wide column', 'four wide column'],
+      menuItemChildrenListColumns: [5, 2],
+    });
+    expect(savedValue['http://localhost:3000/test-route-1']).toBeUndefined();
+    expect(savedValue['http://localhost:3000/unrelated']).toEqual({
+      hideChildrenFromNavigation: true,
+    });
+  });
 });
 
 describe('menuItemColumnsToNumbers', () => {
