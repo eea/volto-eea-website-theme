@@ -7,6 +7,7 @@ import PrintLoader from './PrintLoader';
 import { IntlProvider } from 'react-intl';
 
 vi.mock('@eeacms/volto-eea-website-theme/helpers/setupPrintView', () => ({
+  cancelPrintView: vi.fn(),
   setupPrintView: vi.fn(),
 }));
 
@@ -47,6 +48,27 @@ describe('PrintLoader', () => {
     );
 
     expect(container.firstChild).toBeNull();
+  });
+
+  it('should cancel print preparation when Cancel is clicked', async () => {
+    const store = mockStore({
+      print: { isPrintLoading: true },
+    });
+
+    const { getByRole } = render(
+      <Provider store={store}>
+        <IntlProvider locale="en" messages={{}}>
+          <PrintLoader />
+        </IntlProvider>
+      </Provider>,
+    );
+
+    fireEvent.click(getByRole('button', { name: 'Cancel' }));
+
+    expect(
+      (await import('@eeacms/volto-eea-website-theme/helpers/setupPrintView'))
+        .cancelPrintView,
+    ).toHaveBeenCalledWith(expect.any(Function));
   });
 
   it('should call setupPrintView when Ctrl+P is pressed', async () => {
